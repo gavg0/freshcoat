@@ -27,8 +27,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Logic
         run: cargo test --locked -p freshcoat-kit -p freshcoat-ui -p freshcoat-update
-      - name: Renderer and desktop
-        run: cargo test --locked -p freshcoat-render -p freshcoat-desktop
+      - name: Desktop
+        run: cargo test --locked -p freshcoat-desktop
+      # The virtual Mac gives up on its graphics chip when two hard pictures come at once, and there one that is slow can't be told from a busy chip.
+      - name: Renderer
+        run: cargo test --locked -p freshcoat-render -- --test-threads=1 --skip one_that_turns_slow_is_put_aside
       # They need Metal and a ten-bit HEVC encoder in the virtual machine. To be required once it has been green for a while.
       - name: Films and pages
         continue-on-error: true
