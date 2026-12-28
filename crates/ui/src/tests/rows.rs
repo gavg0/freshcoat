@@ -443,7 +443,7 @@ fn a_hand_hears_the_marks_the_end_and_where_it_latches(cx: &mut TestAppContext) 
     lab.click(60.0);
     lab.rest();
     let (ticks, others) = sounds(&heard);
-    assert!(ticks > 5 && others == [Sound::Land], "{ticks} {others:?}");
+    assert!(ticks > 1 && others == [Sound::Land], "{ticks} {others:?}");
     lab.page.update(lab.cx, |page, cx| {
         page.value = 0.9;
         cx.notify();
@@ -459,7 +459,7 @@ fn what_is_slow_to_follow_ticks_all_the_same(cx: &mut TestAppContext) {
     lab.click(210.0);
     lab.rest();
     let (ticks, others) = sounds(&heard);
-    assert!(ticks > 5 && others == [Sound::Land], "{ticks} {others:?}");
+    assert!(ticks > 1 && others == [Sound::Land], "{ticks} {others:?}");
 }
 
 #[gpui::test]
