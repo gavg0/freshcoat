@@ -1,0 +1,25 @@
+[package]
+name = "freshcoat-update"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+freshcoat-desktop.workspace = true
+objc2-app-kit.workspace = true
+objc2-core-foundation.workspace = true
+objc2-foundation.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libc = "0.2"
+minisign-verify = "0.3"
+
+[dependencies.objc2-security]
+version = "0.3"
+default-features = false
+features = ["std", "CSCommon", "SecCode", "SecRequirement", "SecStaticCode"]
+
+[dev-dependencies]
+# Signs what the tests make up, and real releases: examples/sign.rs.
+minisign = "0.11"

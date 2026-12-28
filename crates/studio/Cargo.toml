@@ -1,0 +1,36 @@
+[package]
+name = "freshcoat-studio"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+bezel.workspace = true
+gpui.workspace = true
+freshcoat-desktop.workspace = true
+freshcoat-kit.workspace = true
+freshcoat-render.workspace = true
+freshcoat-ui.workspace = true
+freshcoat-model.workspace = true
+image.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-core-text.workspace = true
+unicode-segmentation = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+freshcoat-ui = { workspace = true, features = ["photo"] }
+gpui_platform = { workspace = true, features = ["text-system"] }
+serde_json.workspace = true
+
+[[example]]
+name = "studio-lab"
+path = "examples/lab.rs"
+
+# macOS only lets the main thread be an app, so these tests bring their own main.
+[[test]]
+name = "studio"
+path = "tests/studio/main.rs"
+harness = false

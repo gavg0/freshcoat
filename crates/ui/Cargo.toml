@@ -1,0 +1,30 @@
+[package]
+name = "freshcoat-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# The lab window can write its own frames as pictures. Only for examples and tests: crates ask for it in their dev-dependencies.
+photo = ["gpui_platform/test-support", "dep:image"]
+
+[dependencies]
+bezel.workspace = true
+gpui.workspace = true
+# text-system: poster widths can be measured without an app, in tests of any page crate.
+gpui_platform = { workspace = true, features = ["text-system"] }
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+objc2-quartz-core.workspace = true
+raw-window-handle.workspace = true
+image = { workspace = true, features = ["png"], optional = true }
+
+[dev-dependencies]
+freshcoat-kit.workspace = true
+freshcoat-ui = { path = ".", features = ["photo"] }
+
+[[example]]
+name = "ui-lab"
+path = "examples/lab/main.rs"

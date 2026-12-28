@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIdentifier</key><string>dev.gavg.freshcoat</string>
+  <key>CFBundleName</key><string>Freshcoat</string>
+  <key>CFBundleDisplayName</key><string>Freshcoat</string>
+  <key>CFBundleExecutable</key><string>Freshcoat</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleShortVersionString</key><string>0.0.0</string>
+  <key>CFBundleVersion</key><string>0</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSArchitecturePriority</key><array><string>arm64</string></array>
+  <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 gavg0. GPL-3.0-or-later.</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticTermination</key><false/>
+  <key>NSSupportsSuddenTermination</key><false/>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>Freshcoat wallpapers</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>CFBundleTypeIconFile</key><string>AppIcon</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>dev.gavg.freshcoat.wallpapers</string></array>
+  </dict></array>
+  <key>UTExportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>dev.gavg.freshcoat.wallpapers</string>
+    <key>UTTypeDescription</key><string>Freshcoat wallpapers</string>
+    <key>UTTypeIconFile</key><string>AppIcon</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key><dict>
+      <key>public.filename-extension</key><array><string>freshcoat</string></array>
+    </dict>
+  </dict></array>
+</dict></plist>

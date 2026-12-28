@@ -1,0 +1,43 @@
+//! The Stage: an open collection. Its picture fills the window, and a panel at the bottom holds the rhythm and the timeline.
+
+mod bar;
+mod chosen;
+mod dark_switch;
+pub mod day;
+mod edge;
+mod files;
+mod frame;
+mod hand;
+mod head;
+mod keys;
+mod labels;
+mod library;
+mod lift;
+mod lights;
+mod look;
+mod menus;
+mod moving;
+mod naming;
+mod now_button;
+mod page;
+mod parts;
+mod pile;
+mod place;
+mod pointing;
+mod rhythm;
+pub mod row;
+mod scrim;
+mod sheet;
+mod sky;
+mod spare;
+mod stay;
+mod strip;
+mod sun;
+mod tile;
+mod tiles;
+mod turn;
+
+pub use library::{load_mac, mac_state};
+pub use page::StagePage;
+pub use place::Find;
+pub use turn::{Turn, turn};

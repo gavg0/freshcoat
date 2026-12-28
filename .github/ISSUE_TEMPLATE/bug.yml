@@ -1,0 +1,43 @@
+name: Something is wrong
+description: Freshcoat does something it shouldn't, or doesn't do something it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you saw, and what you expected. A picture helps.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu > About This Mac
+      placeholder: "27.4"
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and displays
+      placeholder: MacBook Pro, M3 Pro, with one external display
+    validations:
+      required: true
+  - type: input
+    id: freshcoat
+    attributes:
+      label: Freshcoat version and build
+      description: At the bottom of Freshcoat's Settings. Please say if you built it yourself.
+      placeholder: 0.5.0 (500)
+    validations:
+      required: true
+  - type: textarea
+    id: lock-screen
+    attributes:
+      label: Only if it is about the lock screen
+      description: |
+        If you have the source, the output of `cargo run -p freshcoat-desktop --example lock_screen`. It only reads.
+        The file `live/app.log` in `~/Library/Application Support/Freshcoat` helps too.
+        Both can contain names of your pictures, files and displays, and the log also your account name in paths, so look through them before you paste.
+      render: text

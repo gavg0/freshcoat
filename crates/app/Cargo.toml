@@ -1,0 +1,48 @@
+[package]
+name = "freshcoat"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+freshcoat-agent.workspace = true
+bezel.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+freshcoat-kit.workspace = true
+freshcoat-render.workspace = true
+freshcoat-update.workspace = true
+freshcoat-desktop.workspace = true
+freshcoat-ui.workspace = true
+freshcoat-model.workspace = true
+freshcoat-home.workspace = true
+freshcoat-library.workspace = true
+freshcoat-stage.workspace = true
+freshcoat-styles.workspace = true
+freshcoat-shuffle.workspace = true
+freshcoat-studio.workspace = true
+freshcoat-screens.workspace = true
+freshcoat-wall.workspace = true
+freshcoat-welcome.workspace = true
+async-channel.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
+raw-window-handle.workspace = true
+block2.workspace = true
+
+[dev-dependencies]
+freshcoat-ui = { workspace = true, features = ["photo"] }
+
+[[example]]
+name = "app-lab"
+path = "examples/lab.rs"
+
+[[test]]
+name = "import"
+harness = false

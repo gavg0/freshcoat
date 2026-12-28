@@ -1,0 +1,40 @@
+[package]
+name = "freshcoat-model"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+freshcoat-kit.workspace = true
+freshcoat-render.workspace = true
+freshcoat-desktop.workspace = true
+freshcoat-motion.workspace = true
+freshcoat-ui.workspace = true
+async-channel.workspace = true
+image.workspace = true
+jiff.workspace = true
+libc = "0.2"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+freshcoat-ui = { workspace = true, features = ["photo"] }
+gpui_platform = { workspace = true, features = ["text-system"] }
+
+[[example]]
+name = "model-lab"
+path = "examples/lab.rs"
+
+# macOS only lets the main thread be an app, so these tests bring their own main.
+[[test]]
+name = "model"
+path = "tests/model/main.rs"
+harness = false
+
+# What is registered from a file is there for every other test beside it, so they have a process of their own.
+[[test]]
+name = "shapes"
+path = "tests/shapes/main.rs"
+harness = false

@@ -1,0 +1,31 @@
+[package]
+name = "freshcoat-home"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+freshcoat-kit.workspace = true
+freshcoat-render.workspace = true
+freshcoat-ui.workspace = true
+freshcoat-film.workspace = true
+freshcoat-model.workspace = true
+freshcoat-shuffle.workspace = true
+freshcoat-wall.workspace = true
+
+[dev-dependencies]
+freshcoat-ui = { workspace = true, features = ["photo"] }
+gpui_platform = { workspace = true, features = ["text-system"] }
+jiff.workspace = true
+
+[[example]]
+name = "home-lab"
+path = "examples/lab.rs"
+
+# macOS only lets the main thread be an app, so these tests bring their own main.
+[[test]]
+name = "home"
+path = "tests/home/main.rs"
+harness = false

@@ -1,0 +1,26 @@
+[package]
+name = "freshcoat-agent"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+freshcoat-kit.workspace = true
+freshcoat-render.workspace = true
+freshcoat-model.workspace = true
+async-channel.workspace = true
+libc = "0.2"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+image.workspace = true
+gpui_platform = { workspace = true, features = ["text-system"] }
+
+# A main of its own: macOS only lets the main thread be an app, and it is the other process, too.
+[[test]]
+name = "agent"
+path = "tests/agent/main.rs"
+harness = false

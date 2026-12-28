@@ -1,0 +1,29 @@
+[package]
+name = "freshcoat-library"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+freshcoat-kit.workspace = true
+freshcoat-render.workspace = true
+freshcoat-ui.workspace = true
+freshcoat-model.workspace = true
+freshcoat-screens.workspace = true
+freshcoat-wall.workspace = true
+
+[dev-dependencies]
+freshcoat-ui = { workspace = true, features = ["photo"] }
+gpui_platform = { workspace = true, features = ["text-system"] }
+
+[[example]]
+name = "library-lab"
+path = "examples/lab.rs"
+
+# macOS only lets the main thread be an app, so these tests bring their own main.
+[[test]]
+name = "library"
+path = "tests/library/main.rs"
+harness = false

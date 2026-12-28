@@ -1,0 +1,37 @@
+[package]
+name = "freshcoat-welcome"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+freshcoat-film.workspace = true
+freshcoat-kit.workspace = true
+freshcoat-render.workspace = true
+freshcoat-desktop.workspace = true
+freshcoat-motion.workspace = true
+freshcoat-ui.workspace = true
+freshcoat-model.workspace = true
+image = { workspace = true, features = ["png"] }
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-core-text.workspace = true
+
+[dev-dependencies]
+freshcoat-film = { workspace = true, features = ["bench"] }
+freshcoat-ui = { workspace = true, features = ["photo"] }
+gpui_platform = { workspace = true, features = ["text-system"] }
+jiff.workspace = true
+
+[[test]]
+name = "desk"
+path = "tests/desk/main.rs"
+harness = false
+
+[[example]]
+name = "welcome-lab"
+path = "examples/lab.rs"

@@ -1,0 +1,52 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  lint:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+  test:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Logic
+        run: cargo test --locked -p freshcoat-kit -p freshcoat-ui -p freshcoat-update
+      - name: Renderer and desktop
+        run: cargo test --locked -p freshcoat-render -p freshcoat-desktop
+      # They need Metal and a ten-bit HEVC encoder in the virtual machine. To be required once it has been green for a while.
+      - name: Films and pages
+        continue-on-error: true
+        run: >-
+          cargo test --locked --no-fail-fast -p freshcoat-film -p freshcoat-motion -p freshcoat-model -p freshcoat-home
+          -p freshcoat-wall -p freshcoat-library -p freshcoat-stage -p freshcoat-shuffle -p freshcoat-studio
+          -p freshcoat-screens -p freshcoat-styles -p freshcoat-agent -p freshcoat-welcome -p freshcoat
+  extension:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: live/build.sh "$RUNNER_TEMP/extension" -
+      - run: live/tests/run.sh pure playback
+      # Says early when a new macOS changes the private framework.
+      - run: live/tests/run.sh framework
+        continue-on-error: true

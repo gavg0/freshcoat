@@ -1,0 +1,27 @@
+[package]
+name = "freshcoat-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+freshcoat-kit.workspace = true
+freshcoat-motion.workspace = true
+freshcoat-render.workspace = true
+async-channel.workspace = true
+block2.workspace = true
+jiff.workspace = true
+objc2.workspace = true
+# The content types of the file panels.
+objc2-app-kit = { workspace = true, features = ["objc2-uniform-type-identifiers"] }
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+objc2-service-management.workspace = true
+serde.workspace = true
+dispatch2 = "0.3"
+libc = "0.2"
+objc2-core-location = "0.3"
+objc2-uniform-type-identifiers = "0.3"
+sha1_smol = "1"

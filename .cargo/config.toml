@@ -1,0 +1,6 @@
+[build]
+incremental = false
+
+[env]
+MACOSX_DEPLOYMENT_TARGET = "26.0"
+
