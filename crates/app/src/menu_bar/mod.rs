@@ -1,27 +1,33 @@
-//! Freshcoat in the menu bar: what is on, Skip, the collections to switch to.
+//! Freshcoat in the menu bar: what is on, Back, Stay and Skip, the collections to switch to.
 
+mod board;
 mod glyph;
 mod item;
+mod look;
+mod piece;
 mod thumb;
 
 use std::{collections::HashMap, time::Duration};
 
-use freshcoat_kit::{PictureSlot, PixelSize, Showing};
+use freshcoat_kit::{PictureSlot, PixelSize, Showing, WallpaperCollection};
 use freshcoat_model::{HomeText, Moving, OnNow, Route, Section, WallpaperModel};
 use freshcoat_render::{Drawn, Pending, Priority};
 use gpui::{App, AppContext, Context, Entity, Task};
 
+pub use board::Board;
 pub use glyph::photograph;
 pub use item::{Entry, Row};
+pub use look::photograph as photograph_board;
 
 use crate::ask::{Ask, Asks};
 
 /// In pixels: twice what they take in the menu.
-const BIG: (u32, u32) = (88, 56);
+const CARD: (u32, u32) = (546, 276);
+const TILE: (u32, u32) = (174, 104);
 const SMALL: (u32, u32) = (60, 40);
-const MOST: usize = 12;
+const TILES: usize = 6;
 
-/// A picture in one of the two sizes.
+/// A picture in one of the three sizes.
 type Small = (PictureSlot, (u32, u32));
 type Pictures = HashMap<Small, Drawn>;
 
@@ -126,13 +132,15 @@ impl MenuBar {
 }
 
 fn slots(model: &WallpaperModel) -> Vec<Small> {
-    let screens = model.displays().iter().filter_map(|display| model.showing(Some(&display.id))).map(|now| (now.slot, BIG));
-    let sets = model.collections_in_order().into_iter().take(MOST).filter_map(|set| Some((model.slot_now(set)?, SMALL)));
+    let on = model.on_now();
+    let screens = model.displays().iter().filter_map(|display| model.showing(Some(&display.id))).map(|now| (now.slot, CARD));
+    let sets = tiles(model, &on).into_iter().filter_map(|set| Some((model.slot_now(set)?, TILE)));
     let recent = model.recent().into_iter().map(|recent| (PictureSlot::new(recent.picture), SMALL));
     let mut all: Vec<_> = screens.chain(sets).chain(recent).collect();
-    if let Some(now) = model.on_now().now {
-        all.push((now.slot, BIG));
-    }
+    // What Skip and Back lead to is there before somebody presses them: the menu stays open.
+    let next = on.now.as_ref().and_then(|now| now.next.clone());
+    let back = model.back().map(|to| PictureSlot::new(to.picture));
+    all.extend(on.now.map(|now| now.slot).into_iter().chain(next).chain(back).map(|slot| (slot, CARD)));
     let mut seen = std::collections::HashSet::new();
     all.retain(|key| seen.insert(key.clone()));
     all
@@ -140,82 +148,105 @@ fn slots(model: &WallpaperModel) -> Vec<Small> {
 
 /// The menu, from the top.
 pub fn entries(model: &WallpaperModel, pictures: &Pictures) -> Vec<Entry> {
-    let drawn = |slot: Option<PictureSlot>, size| pictures.get(&(slot?, size)).cloned();
+    let on = model.on_now();
+    let sets = model.collections_in_order();
+    let all = (sets.len() > TILES).then(|| Row::new(format!("All {}", sets.len()), Ask::Go(Route::Library(Section::Collections))));
+    let mut entries = vec![Entry::Board(Board {
+        cards: cards(model, &on, pictures),
+        buttons: buttons(model, &on),
+        tiles: tiles(model, &on).into_iter().map(|set| tile(model, set, &on, pictures)).collect(),
+        all,
+    })];
+    entries.extend(more_about_it(model, pictures));
+    entries.extend(model.moving().map(|moving| Entry::Row(moving_row(&moving))));
+    entries.push(Entry::Line);
+    entries.push(Entry::Row(Row::new("Open Freshcoat", Ask::Open)));
+    if let Some(version) = model.newer_version() {
+        entries.push(Entry::Row(Row::new(format!("Freshcoat {version} is here…"), Ask::LookForUpdates)));
+    }
+    entries.push(Entry::Row(Row::new("Settings…", Ask::Go(Route::Settings))));
+    entries.push(Entry::Line);
+    entries.push(Entry::Row(Row::new("Quit Completely", Ask::Quit)));
+    entries
+}
+
+/// What is on: one card, or one for each display while they differ.
+fn cards(model: &WallpaperModel, on: &OnNow, pictures: &Pictures) -> Vec<Row> {
+    let drawn = |slot: Option<PictureSlot>| pictures.get(&(slot?, CARD)).cloned();
     let page = |showing: Option<&Showing>| match showing {
         Some(Showing::Collection(id)) => Ask::Go(Route::Collection(id.clone())),
         _ => Ask::Open,
     };
-    let mut all = Vec::new();
-    let each: Vec<_> = model.displays().iter().filter(|_| model.state().separate && model.displays().len() > 1).collect();
-    for display in &each {
-        let text = freshcoat_model::words::ScreenText::new(&display.id, model);
-        let running = model.running(Some(&display.id));
-        let mut row =
-            Row::new(running.map_or("Your own wallpaper".into(), |_| text.title.clone()), page(running.map(|running| &running.showing)));
-        let what = text.problem.or(text.next).unwrap_or(text.rhythm);
-        row.detail = Some(format!("{}, {what}", display.name));
-        row.picture = drawn(running.and(model.showing(Some(&display.id))).map(|now| now.slot), BIG);
-        all.push(Entry::Row(row));
-    }
-    let on = model.on_now();
-    if each.is_empty() {
-        let text = model.bar_text(&on);
+    if !model.state().separate || model.displays().len() < 2 {
+        let text = model.bar_text(on);
         let mut row = Row::new(text.title, page(on.showing.as_ref().filter(|_| on.is_set)));
         row.detail = Some(text.line);
-        row.picture = drawn(on.now.as_ref().filter(|_| on.is_set).map(|now| now.slot.clone()), BIG);
-        all.push(Entry::Row(row));
+        row.picture = drawn(on.now.as_ref().filter(|_| on.is_set).map(|now| now.slot.clone()));
+        return vec![row];
     }
-    all.extend(model.moving().map(|moving| Entry::Row(moving_row(&moving))));
-    all.extend(what_it_does(model, &on, pictures));
-    let sets = model.collections_in_order();
-    if !sets.is_empty() {
-        all.push(Entry::Line);
-        all.push(Entry::Heading("Collections".into()));
-    }
-    for set in sets.iter().take(MOST) {
-        let showing = Showing::Collection(set.id.clone());
-        let slot = model.slot_now(set);
-        let mut row = Row::new(set.name.clone(), slot.is_some().then(|| Ask::Set(showing.clone())));
-        row.is_on = on.is_set && on.showing.as_ref() == Some(&showing);
-        row.picture = drawn(slot, SMALL);
-        all.push(Entry::Row(row));
-    }
-    if sets.len() > MOST {
-        all.push(Entry::Row(Row::new("All Collections…", Ask::Go(Route::Library(Section::Collections)))));
-    }
-    all.push(Entry::Line);
-    all.push(Entry::Row(Row::new("Open Freshcoat", Ask::Open)));
-    if let Some(version) = model.newer_version() {
-        all.push(Entry::Row(Row::new(format!("Freshcoat {version} is here…"), Ask::LookForUpdates)));
-    }
-    all.push(Entry::Row(Row::new("Settings…", Ask::Go(Route::Settings))));
-    all.push(Entry::Line);
-    all.push(Entry::Row(Row::new("Quit Completely", Ask::Quit)));
-    all
+    // The buttons are about the main one, so it comes first.
+    let main = model.main_display().id;
+    let mut displays: Vec<_> = model.displays().iter().collect();
+    displays.sort_by_key(|display| display.id != main);
+    let card = |display: &freshcoat_kit::DisplayInfo| {
+        let text = freshcoat_model::words::ScreenText::new(&display.id, model);
+        let running = model.running(Some(&display.id));
+        let title = running.map_or("Your own wallpaper".into(), |_| text.title.clone());
+        let mut row = Row::new(title, page(running.map(|running| &running.showing)));
+        let what = text.problem.or(text.next).unwrap_or(text.rhythm);
+        row.detail = Some(format!("{}\n{what}", HomeText::short(&display.name, 20)));
+        row.picture = drawn(running.and(model.showing(Some(&display.id))).map(|now| now.slot));
+        row
+    };
+    displays.into_iter().map(card).collect()
 }
 
-/// What the picture that is on can do. Only what changes something.
-fn what_it_does(model: &WallpaperModel, on: &OnNow, pictures: &Pictures) -> Vec<Entry> {
-    let row = |title: String, symbol, act| Entry::Row(Row { symbol: Some(symbol), ..Row::new(title, act) });
+/// Back, Stay and Skip keep their places. What would change nothing can't be pressed.
+fn buttons(model: &WallpaperModel, on: &OnNow) -> Vec<Row> {
+    let button = |title: &str, symbol, detail: String, act| Row { symbol: Some(symbol), detail: Some(detail), ..Row::new(title, act) };
     let home = model.home_display();
     let home = home.as_deref();
-    let mut all = Vec::new();
-    if on.is_set && model.skipped(home).is_some() {
-        all.push(row(HomeText::skip(model.skip_target(on).as_deref()), "forward.end", Ask::Skip));
-    }
-    if model.stays(home) {
-        let name = on.showing.as_ref().and_then(|showing| model.title_of(showing)).unwrap_or_default();
-        all.push(row(format!("Go on with {}", HomeText::short(name, 22)), "play", Ask::GoOn));
-    } else if model.can_stay(home) {
-        all.push(row("Stay with this one".into(), "pin", Ask::Stay));
+    let to = model.back();
+    let says = to.as_ref().map_or("Back".into(), |to| format!("Back to {}", HomeText::short(&model.back_name(to), 30)));
+    let back = button("Back", "arrow.uturn.backward", says, to.map(Ask::GoBack));
+    let go_on = |name: &str| button("Go on", "play.fill", format!("Go on with {}", HomeText::short(name, 30)), Some(Ask::GoOn));
+    let middle = if model.stays(home) {
+        Row { is_on: true, ..go_on(on.showing.as_ref().and_then(|showing| model.title_of(showing)).unwrap_or_default()) }
     } else if let Some(name) = model.left_name().filter(|_| !on.is_set) {
-        all.push(row(format!("Go on with {}", HomeText::short(name, 22)), "play", Ask::GoOn));
+        go_on(name)
+    } else {
+        button("Stay", "pin", "Stay with this one".into(), model.can_stay(home).then_some(Ask::Stay))
+    };
+    let can_skip = on.is_set && model.skipped(home).is_some();
+    let skip = button("Skip", "forward.end.fill", HomeText::skip(model.skip_target(on).as_deref()), can_skip.then_some(Ask::Skip));
+    let all = vec![back, middle, skip];
+    if all.iter().any(|row| row.act.is_some()) { all } else { Vec::new() }
+}
+
+/// The first collections, and always the one that is on.
+fn tiles<'a>(model: &'a WallpaperModel, on: &OnNow) -> Vec<&'a WallpaperCollection> {
+    let mut sets = model.collections_in_order();
+    let is_on = |set: &WallpaperCollection| on.is_set && matches!(&on.showing, Some(Showing::Collection(id)) if *id == set.id);
+    if let Some(at) = sets.iter().position(|set| is_on(set)).filter(|at| *at >= TILES) {
+        sets.swap(at, TILES - 1);
     }
-    if model.light_of_day(home).is_some() {
-        all.push(row("Back to now".into(), "sun.max", Ask::BackToNow));
-    }
-    if let Some(to) = model.back() {
-        all.push(row(format!("Back to {}", HomeText::short(&model.back_name(&to), 22)), "arrow.uturn.backward", Ask::GoBack(to)));
+    sets.truncate(TILES);
+    sets
+}
+
+fn tile(model: &WallpaperModel, set: &WallpaperCollection, on: &OnNow, pictures: &Pictures) -> Row {
+    let showing = Showing::Collection(set.id.clone());
+    let slot = model.slot_now(set);
+    let mut row = Row::new(set.name.clone(), slot.is_some().then(|| Ask::Set(showing.clone())));
+    row.is_on = on.is_set && on.showing.as_ref() == Some(&showing);
+    row.picture = slot.and_then(|slot| pictures.get(&(slot, TILE)).cloned());
+    row
+}
+
+fn more_about_it(model: &WallpaperModel, pictures: &Pictures) -> Vec<Entry> {
+    let mut all = Vec::new();
+    if model.light_of_day(model.home_display().as_deref()).is_some() {
+        all.push(Entry::Row(Row { symbol: Some("sun.max"), ..Row::new("Back to now", Ask::BackToNow) }));
     }
     let recent = model.recent();
     if recent.len() > 1 {

@@ -1,6 +1,9 @@
 //! The item in the menu bar and its menu, which is built anew each time it opens.
 
-use std::cell::RefCell;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use freshcoat_model::HomeText;
 use freshcoat_render::Drawn;
@@ -10,15 +13,21 @@ use objc2::{
     runtime::{NSObject, NSObjectProtocol, ProtocolObject},
     sel,
 };
-use objc2_app_kit::{
-    NSControlStateValueOn, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
-};
+use objc2_app_kit::{NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength};
 use objc2_foundation::{NSInteger, NSString};
 
-use super::{glyph, thumb};
+use super::{
+    board::{Board, BoardView},
+    glyph,
+    piece::Pick,
+    thumb,
+};
 use crate::ask::Ask;
 
-/// One line of the menu.
+/// Of the pictures beside a row.
+const RADIUS: f32 = 5.0;
+
+/// One line of the menu, or one thing on the board.
 #[derive(Clone)]
 pub struct Row {
     pub title: String,
@@ -40,17 +49,20 @@ impl Row {
 
 #[derive(Clone)]
 pub enum Entry {
+    Board(Board),
     Row(Row),
     /// Opens beside it.
     More(Row, Vec<Row>),
-    Heading(String),
     Line,
 }
 
 struct Held {
     entries: RefCell<Vec<Entry>>,
     acts: RefCell<Vec<Option<Ask>>>,
-    pick: Box<dyn Fn(Ask)>,
+    pick: Pick,
+    menu: Retained<NSMenu>,
+    board: RefCell<Option<Retained<BoardView>>>,
+    is_open: Cell<bool>,
 }
 
 define_class!(
@@ -69,6 +81,16 @@ define_class!(
         #[unsafe(method(menuNeedsUpdate:))]
         fn menu_needs_update(&self, menu: &NSMenu) {
             self.fill(menu);
+        }
+
+        #[unsafe(method(menuWillOpen:))]
+        fn menu_will_open(&self, _: &NSMenu) {
+            self.ivars().is_open.set(true);
+        }
+
+        #[unsafe(method(menuDidClose:))]
+        fn menu_did_close(&self, _: &NSMenu) {
+            self.ivars().is_open.set(false);
         }
     }
 
@@ -91,7 +113,13 @@ impl Keeper {
         for entry in self.ivars().entries.borrow().iter() {
             let item = match entry {
                 Entry::Line => NSMenuItem::separatorItem(main),
-                Entry::Heading(text) => NSMenuItem::sectionHeaderWithTitle(&NSString::from_str(text), main),
+                Entry::Board(board) => {
+                    let item = NSMenuItem::new(main);
+                    let view = BoardView::new(board, self.ivars().pick.clone(), main);
+                    item.setView(Some(&view));
+                    *self.ivars().board.borrow_mut() = Some(view);
+                    item
+                }
                 Entry::Row(row) => {
                     let item = self.row(row, acts.len() as NSInteger);
                     acts.push(row.act.clone());
@@ -102,6 +130,7 @@ impl Keeper {
                     acts.push(None);
                     let more = NSMenu::new(main);
                     more.setAutoenablesItems(false);
+                    more.setShowsStateColumn(false);
                     for row in rows {
                         more.addItem(&self.row(row, acts.len() as NSInteger));
                         acts.push(row.act.clone());
@@ -123,12 +152,10 @@ impl Keeper {
             item.setSubtitle(Some(&NSString::from_str(detail)));
         }
         if let Some(picture) = &row.picture {
-            item.setImage(thumb::image(picture).as_deref());
+            item.setImage(thumb::image(picture, RADIUS).as_deref());
+            keep_visible(&item);
         } else if let Some(symbol) = row.symbol {
             item.setImage(NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None).as_deref());
-        }
-        if row.is_on {
-            item.setState(NSControlStateValueOn);
         }
         item.setTag(tag);
         item.setEnabled(row.act.is_some());
@@ -141,6 +168,15 @@ impl Keeper {
     }
 }
 
+/// Since macOS 27 a menu hides its pictures unless told otherwise. Symbols are left to macOS: they only repeat the words.
+fn keep_visible(item: &NSMenuItem) {
+    const VISIBLE: NSInteger = 1;
+    if item.respondsToSelector(sel!(setPreferredImageVisibility:)) {
+        // SAFETY: it is there, and takes an NSInteger enum (NSMenuItem.h).
+        let _: () = unsafe { msg_send![item, setPreferredImageVisibility: VISIBLE] };
+    }
+}
+
 pub struct MenuBarItem {
     item: Retained<NSStatusItem>,
     keeper: Retained<Keeper>,
@@ -150,11 +186,19 @@ impl MenuBarItem {
     /// `pick` gets what was chosen, on the main thread.
     pub fn new(pick: impl Fn(Ask) + 'static) -> Option<Self> {
         let main = MainThreadMarker::new()?;
-        let keeper = Keeper::alloc(main).set_ivars(Held { entries: RefCell::default(), acts: RefCell::default(), pick: Box::new(pick) });
-        // SAFETY: NSObject's init has this signature.
-        let keeper: Retained<Keeper> = unsafe { msg_send![super(keeper), init] };
         let menu = NSMenu::new(main);
         menu.setAutoenablesItems(false);
+        menu.setShowsStateColumn(false);
+        let keeper = Keeper::alloc(main).set_ivars(Held {
+            entries: RefCell::default(),
+            acts: RefCell::default(),
+            pick: Rc::new(pick),
+            menu: menu.clone(),
+            board: RefCell::default(),
+            is_open: Cell::new(false),
+        });
+        // SAFETY: NSObject's init has this signature.
+        let keeper: Retained<Keeper> = unsafe { msg_send![super(keeper), init] };
         menu.setDelegate(Some(ProtocolObject::from_ref(&*keeper)));
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
         item.setAutosaveName(Some(&NSString::from_str("Freshcoat")));
@@ -167,9 +211,18 @@ impl MenuBarItem {
         Some(Self { item, keeper })
     }
 
-    /// What the menu shows the next time it opens.
+    /// What the menu shows the next time it opens. While it is open, its board follows at once.
     pub fn show(&self, entries: Vec<Entry>) {
-        *self.keeper.ivars().entries.borrow_mut() = entries;
+        let held = self.keeper.ivars();
+        if held.is_open.get()
+            && let Some(view) = &*held.board.borrow()
+        {
+            let board = entries.iter().find_map(|entry| if let Entry::Board(board) = entry { Some(board) } else { None });
+            if !board.is_some_and(|board| view.renew(board)) {
+                held.menu.cancelTracking();
+            }
+        }
+        *held.entries.borrow_mut() = entries;
     }
 }
 

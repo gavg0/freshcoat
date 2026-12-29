@@ -1,7 +1,7 @@
 //! The whole app on a fixture library, without a menu bar item and without a Dock icon of its own.
 //!
 //! Commands besides the usual ones: `go <route key>`, `ask skip|settings|export`, `login off|on|approval|unknown|refuse`,
-//! `files <path>|<path>`, `pack <path>|<id>|<id>` (writes a .freshcoat file with these collections or pictures), `menu` (prints what the menu bar item would show), `can` (prints what the menu bar at the top
+//! `files <path>|<path>`, `pack <path>|<id>|<id>` (writes a .freshcoat file with these collections or pictures), `menu` (prints what the menu bar item would show), `board <png> [light] [empty]` (draws its upper part, `empty` before its pictures are there), `set <collection> [display]`, `each 1|0` (each display its own), `can` (prints what the menu bar at the top
 //! offers), `act <Action>` (what a row of it does), `agents on|off` (then `<lab> --agent` with this library in FRESHCOAT_SUPPORT_DIR is one), `undo` (its Edit > Undo), `deleted 8` (so many pictures and a collection were deleted in the last weeks), `glyph <png>`, `alone`.
 //! The lock screen's are in `lab/lock_screen.rs`, the ones about a newer version in `lab/updates.rs`.
 //! `FRESHCOAT_LAB_START=first` starts like a new Mac: nothing is set, no place was chosen and the introduction comes first.
@@ -26,7 +26,7 @@ use freshcoat::{
 };
 use freshcoat_agent::Agents;
 use freshcoat_desktop::{LoginItemStatus, PlaceHit, PlaceSearch, now};
-use freshcoat_kit::{Picture, Place, WallpaperCollection, WallpaperFolder};
+use freshcoat_kit::{Picture, Place, Showing, WallpaperCollection, WallpaperFolder};
 use freshcoat_model::{Navigator, Route, fixtures::Fixture};
 use freshcoat_ui::{lab, sound::Silence};
 use gpui::{AppContext, Global};
@@ -178,7 +178,13 @@ fn main() {
                 for entry in menu_bar::entries(model.read(cx), &Default::default()) {
                     match entry {
                         Entry::Line => println!("menu ----"),
-                        Entry::Heading(text) => println!("menu [{text}]"),
+                        Entry::Board(board) => {
+                            let parts = [("now", board.cards), ("can", board.buttons), ("set", board.tiles)];
+                            for (part, rows) in parts.into_iter().chain([("all", board.all.into_iter().collect())]) {
+                                println!("menu [{part}]");
+                                rows.into_iter().for_each(line);
+                            }
+                        }
                         Entry::Row(row) => line(row),
                         Entry::More(row, rows) => {
                             println!("menu   {} >", row.title);
@@ -187,6 +193,30 @@ fn main() {
                     }
                 }
             }
+        });
+        lab::command("board", cx, {
+            let model = model.clone();
+            move |what, _, cx| {
+                let (file, how) = what.split_once(' ').unwrap_or((what, ""));
+                let (is_dark, has_pictures) = (!how.contains("light"), !how.contains("empty"));
+                if let Err(problem) = menu_bar::photograph_board(model.read(cx), is_dark, has_pictures, std::path::Path::new(file)) {
+                    println!("no board: {problem}");
+                }
+            }
+        });
+        lab::command("set", cx, {
+            let model = model.clone();
+            move |what, _, cx| {
+                let (id, display) = what.split_once(' ').map_or((what, None), |(id, at)| (id, at.parse::<usize>().ok()));
+                model.update(cx, |model, cx| {
+                    let on = display.and_then(|at| Some(model.displays().get(at)?.id.clone()));
+                    model.put_on(Showing::Collection(id.to_owned()), on.as_deref(), cx);
+                });
+            }
+        });
+        lab::command("each", cx, {
+            let model = model.clone();
+            move |on, _, cx| model.update(cx, |model, cx| model.set_separate(on == "1", cx))
         });
         lab::command("can", cx, |_, window, cx| {
             let entries: [(&str, &dyn gpui::Action); 5] =

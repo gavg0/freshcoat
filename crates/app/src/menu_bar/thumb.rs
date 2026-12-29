@@ -1,4 +1,4 @@
-//! A drawn picture as the small rounded one beside a menu item.
+//! A drawn picture as one AppKit can show.
 
 use freshcoat_render::Drawn;
 use objc2::{AnyThread, rc::Retained};
@@ -7,9 +7,9 @@ use objc2_foundation::NSSize;
 
 /// Points for every pixel of a drawn picture.
 const SCALE: f64 = 0.5;
-const RADIUS: f32 = 5.0;
 
-pub fn image(picture: &Drawn) -> Option<Retained<NSImage>> {
+/// `radius` is in points, 0 for square corners.
+pub fn image(picture: &Drawn, radius: f32) -> Option<Retained<NSImage>> {
     let (wide, tall) = (picture.width, picture.height);
     // SAFETY: with no planes given AppKit makes the memory itself, and the format is one it knows.
     let bitmap = unsafe {
@@ -27,7 +27,7 @@ pub fn image(picture: &Drawn) -> Option<Retained<NSImage>> {
             32,
         )
     }?;
-    let bytes = rounded(picture, RADIUS / SCALE as f32);
+    let bytes = rounded(picture, radius / SCALE as f32);
     let data = bitmap.bitmapData();
     if data.is_null() {
         return None;
@@ -47,7 +47,7 @@ fn rounded(picture: &Drawn, radius: f32) -> Vec<u8> {
     for y in 0..tall {
         for x in 0..wide {
             let part = corner(x, wide, radius).hypot(corner(y, tall, radius));
-            let cover = (radius - part + 0.5).clamp(0.0, 1.0);
+            let cover = if radius > 0.0 { (radius - part + 0.5).clamp(0.0, 1.0) } else { 1.0 };
             let [b, g, r, a] = picture.pixel(x, y);
             bytes.extend([r, g, b, a].map(|value| (f32::from(value) * cover).round() as u8));
         }
@@ -74,5 +74,6 @@ mod tests {
         assert_eq!(pixel(19, 11), [0, 0, 0, 0]);
         assert_eq!(pixel(10, 0), [30, 20, 10, 255]);
         assert_eq!(pixel(0, 6), [30, 20, 10, 255]);
+        assert_eq!(rounded(&picture, 0.0), [30, 20, 10, 255].repeat(240));
     }
 }
