@@ -16,7 +16,7 @@ use objc2_foundation::{NSOperatingSystemVersion, NSProcessInfo};
 
 use crate::{
     load::load,
-    own::{About, ThisCopy},
+    own::{About, Build, ThisCopy},
     release::{Release, Version},
     stage::Stage,
     stand_by::WELL,
@@ -38,6 +38,10 @@ pub enum Failure {
     NeedsMacOS(String),
     /// It was started once to the side, and nothing sensible came.
     DoesNotRun,
+    /// The library couldn't be copied before a local build gets to it.
+    NoCopy(String),
+    /// There is no release here, and none could be loaded.
+    NoRelease,
     /// macOS kept the two from changing places.
     Refused(String),
 }
@@ -61,6 +65,8 @@ impl fmt::Display for Failure {
             Self::NotNewer => f.write_str("The file holds an older version, so it was thrown away."),
             Self::NeedsMacOS(version) => write!(f, "It needs macOS {version} or newer."),
             Self::DoesNotRun => f.write_str("It doesn’t run on this Mac, so it was thrown away."),
+            Self::NoCopy(reason) => write!(f, "Your library couldn’t be copied first: {}.", plain(reason)),
+            Self::NoRelease => f.write_str("There is no release on this Mac, and GitHub can’t be asked right now."),
             Self::Refused(reason) => write!(f, "macOS didn’t let Freshcoat change places with it: {}.", plain(reason)),
         }
     }
@@ -85,7 +91,13 @@ pub struct Ready {
     pub(crate) copy: ThisCopy,
     pub(crate) stage: Stage,
     pub(crate) app: PathBuf,
-    pub(crate) to: Version,
+    pub(crate) to: Build,
+}
+
+impl Ready {
+    pub fn build(&self) -> &Build {
+        &self.to
+    }
 }
 
 /// Loads and proves it. Dropped on the way, nothing of it stays.
@@ -105,7 +117,7 @@ pub async fn prepare(copy: ThisCopy, release: Release, tell: impl Fn(Step)) -> R
     tell(Step::Checking);
     let work = offload(move || {
         let proven = prove(&copy, release.version, &file, &signature, &stage.unpacked());
-        proven.map_err(|failure| explain(failure, &stage)).map(|app| Ready { copy, stage, app, to: release.version })
+        proven.map_err(|failure| explain(failure, &stage)).map(|app| Ready { copy, stage, app, to: release.version.into() })
     });
     work.await.unwrap_or(Err(Failure::DoesNotRun))
 }
@@ -114,15 +126,39 @@ pub async fn prepare(copy: ThisCopy, release: Release, tell: impl Fn(Step)) -> R
 pub(crate) fn prove(copy: &ThisCopy, version: Version, file: &Path, signature: &Path, unpacked: &Path) -> Result<PathBuf, Failure> {
     is_signed(copy.source.key, file, signature)?;
     let app = unpack(file, unpacked)?;
-    copy.signer.check(&app).map_err(|_| Failure::NotTheSame)?;
-    let about = About::of(&app).filter(|about| about.id == copy.id).ok_or(Failure::NotTheSame)?;
-    if about.version != version || about.version <= copy.version || about.build <= copy.version.build() {
+    let about = is_the_same(copy, &app)?;
+    // From a local build the way back to the releases may lead to an older version, which somebody asked for.
+    let is_newer = copy.local.is_some() || (about.version > copy.version && about.build > copy.version.build());
+    if about.version != version || !is_newer {
         return Err(Failure::NotNewer);
     }
+    if about.local.is_some() {
+        return Err(Failure::NotTheSame);
+    }
+    is_well(&app, about).map(|()| app)
+}
+
+/// A version from the shelf. It was proven when it was put there, and is again: the shelf is a folder anybody can write into.
+pub(crate) fn prove_kept(copy: &ThisCopy, build: &Build, file: &Path, unpacked: &Path) -> Result<PathBuf, Failure> {
+    let app = unpack(file, unpacked)?;
+    let about = is_the_same(copy, &app)?;
+    if about.which() != *build {
+        return Err(Failure::NotTheSame);
+    }
+    is_well(&app, about).map(|()| app)
+}
+
+/// Whole as it was sealed, by the same certificate, and the same app.
+pub(crate) fn is_the_same(copy: &ThisCopy, app: &Path) -> Result<About, Failure> {
+    copy.signer.check(app).map_err(|_| Failure::NotTheSame)?;
+    About::of(app).filter(|about| about.id == copy.id).ok_or(Failure::NotTheSame)
+}
+
+fn is_well(app: &Path, about: About) -> Result<(), Failure> {
     if let Some(needed) = about.needs_macos.filter(|needed| !has_macos(needed)) {
         return Err(Failure::NeedsMacOS(needed));
     }
-    runs(&app.join("Contents/MacOS").join(about.program), version).then_some(app).ok_or(Failure::DoesNotRun)
+    runs(&app.join("Contents/MacOS").join(about.program), about.version).then_some(()).ok_or(Failure::DoesNotRun)
 }
 
 fn is_signed(key: &str, file: &Path, signature: &Path) -> Result<(), Failure> {

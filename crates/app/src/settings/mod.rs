@@ -10,8 +10,10 @@ pub mod login;
 mod news;
 pub mod parts;
 mod pick;
+mod start_over;
 pub mod sun_place;
 mod this_mac;
+mod versions;
 
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
@@ -43,6 +45,8 @@ pub struct Outside {
     pub rest: lock_screen::AskRest,
     pub open: lock_screen::Open,
     pub updates: Rc<dyn Updater>,
+    /// Has everything thrown away once Freshcoat has ended.
+    pub start_over: StartsOver,
     /// Where the sounds of buttons and sliders lie. Without it there are none, and only the app itself has it.
     pub sounds: Option<PathBuf>,
     pub silence: Rc<dyn Fn() -> Later<Option<Silence>>>,
@@ -52,6 +56,9 @@ pub struct Outside {
     pub is_visiting: bool,
 }
 
+/// Whether somebody stands by to do it.
+pub type StartsOver = Rc<dyn Fn() -> std::io::Result<()>>;
+
 impl Default for Outside {
     fn default() -> Self {
         Self {
@@ -60,6 +67,7 @@ impl Default for Outside {
             rest: Rc::new(freshcoat_desktop::mac_rests),
             open: Rc::new(lock_screen::open),
             updates: Rc::new(GitHub),
+            start_over: Rc::new(freshcoat_update::start_over),
             sounds: None,
             silence: Rc::new(|| now(None)),
             program: std::env::current_exe().unwrap_or_default(),
@@ -124,6 +132,7 @@ pub struct SettingsPage {
     about: Entity<about::About>,
     agents: Entity<agents::AgentPanel>,
     deleted: Entity<deleted::Few>,
+    start_over: Entity<start_over::StartOver>,
     /// A page over this one. Stays while it fades away.
     over: Option<Over>,
     is_over: bool,
@@ -150,7 +159,7 @@ impl SettingsPage {
             cx.notify();
         })
         .detach();
-        let about = cx.new(|cx| about::About::new(model.clone(), updates, cx));
+        let about = cx.new(|cx| about::About::new(model.clone(), navigator.clone(), updates, cx));
         cx.subscribe_in(&about, window, |own, _, _: &about::OpenLicences, window, cx| {
             let page = cx.new(Licences::new);
             let focus = page.read(cx).focus.clone();
@@ -173,6 +182,7 @@ impl SettingsPage {
             sun: cx.new(|cx| sun_place::SunPlace::new(model.clone(), find, window, cx)),
             library: cx.new(|cx| library::Library::new(model.clone(), navigator.clone(), asks, cx)),
             deleted,
+            start_over: cx.new(|cx| start_over::StartOver::new(model.clone(), cx)),
             over: None,
             is_over: false,
             turn: Follow::new(0.0, FADE),
@@ -233,7 +243,14 @@ impl SettingsPage {
                 .items_start()
                 .gap(px(space::L))
                 .child(column().child(self.lock_screen.clone()).child(self.this_mac.clone()).child(self.sun.clone()))
-                .child(column().child(self.about.clone()).child(agents).child(self.library.clone()).child(self.deleted.clone())),
+                .child(
+                    column()
+                        .child(self.about.clone())
+                        .child(agents)
+                        .child(self.library.clone())
+                        .child(self.deleted.clone())
+                        .child(self.start_over.clone()),
+                ),
         )
     }
 }

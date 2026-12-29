@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 freshcoat-desktop.workspace = true
+freshcoat-kit.workspace = true
+jiff.workspace = true
 objc2-app-kit.workspace = true
 objc2-core-foundation.workspace = true
 objc2-foundation.workspace = true

@@ -18,6 +18,12 @@ struct Pretend {
     steps: Vec<Step>,
     end: RefCell<Option<Result<(), Failure>>>,
     log: RefCell<Vec<String>>,
+    kept: Vec<Kept>,
+    local: Option<Local>,
+}
+
+fn build(name: &str) -> Kept {
+    Kept::made_up(Build { version: OWN, local: Some(Local { name: name.into(), built: "2026-12-29T18:12:04Z".into() }) })
 }
 
 impl Updater for Pretend {
@@ -40,6 +46,17 @@ impl Updater for Pretend {
             }
         })
     }
+    fn local(&self) -> Option<Local> {
+        self.local.clone()
+    }
+    fn kept(&self, _: PathBuf) -> Later<Vec<Kept>> {
+        freshcoat_desktop::now(self.kept.clone())
+    }
+    fn switch(&self, to: Choice, _: PathBuf, _: Box<dyn Fn(Step)>) -> Later<Result<(), Failure>> {
+        let to = if let Choice::Local(kept) = to { kept.build.to_string() } else { "stable".into() };
+        self.log.borrow_mut().push(format!("switch {to}"));
+        freshcoat_desktop::now(self.end.borrow_mut().take().unwrap_or(Err(Failure::NoRelease)))
+    }
     fn leave(&self, _: &mut App) {
         self.log.borrow_mut().push("leave".into());
     }
@@ -47,7 +64,15 @@ impl Updater for Pretend {
 
 impl Pretend {
     fn new(answer: Result<Release, NoAnswer>) -> Self {
-        Self { may: Cell::new(Ok(OWN)), answer: RefCell::new(answer), steps: Vec::new(), end: RefCell::default(), log: RefCell::default() }
+        Self {
+            may: Cell::new(Ok(OWN)),
+            answer: RefCell::new(answer),
+            steps: Vec::new(),
+            end: RefCell::default(),
+            log: RefCell::default(),
+            kept: Vec::new(),
+            local: None,
+        }
     }
 
     fn log(&self) -> String {
@@ -239,7 +264,7 @@ fn a_version_that_did_not_start_is_not_praised_again(cx: &mut TestAppContext) {
     let mut desk = Desk::new(Pretend::new(newer()), cx);
     desk.go(|updates, cx| updates.ask(true, cx));
     let mut desk = desk.again(OWN);
-    desk.go(|updates, cx| updates.arrive(Came::Back { to: NEW, why: "It didn’t open".into() }, cx));
+    desk.go(|updates, cx| updates.arrive(Came::Back { to: NEW.into(), why: "It didn’t open".into() }, cx));
     assert_eq!(desk.sign(), None);
     let mut desk = desk.again(OWN);
     assert_eq!(desk.go(|updates, _| updates.went_back().map(str::to_owned)), Some("It didn’t open".into()), "Settings still says why");
@@ -278,4 +303,41 @@ fn an_answer_that_comes_after_the_click_changes_nothing(cx: &mut TestAppContext)
     });
     assert_eq!(desk.getting(), Some(Getting::On(Step::Loading(0.4))));
     assert_eq!(desk.go(|updates, _| (updates.asked, updates.newer().is_some())), (Asked::Before, true));
+}
+
+#[gpui::test]
+fn versions_are_only_offered_where_somebody_builds_them(cx: &mut TestAppContext) {
+    let mut desk = Desk::new(Pretend { kept: vec![Kept::made_up(OWN.into())], ..Pretend::new(newer()) }, cx);
+    desk.cx.run_until_parked();
+    assert!(!desk.go(|updates, _| updates.has_choice()), "a release alone is no choice");
+    desk.go(|updates, cx| updates.switch(Choice::Stable, cx));
+    assert_eq!(desk.updater.log(), "");
+}
+
+#[gpui::test]
+fn another_version_takes_its_place(cx: &mut TestAppContext) {
+    let end = RefCell::new(Some(Ok(())));
+    let mut desk = Desk::new(Pretend { kept: vec![build("main · a")], end, ..Pretend::new(newer()) }, cx);
+    desk.cx.run_until_parked();
+    desk.go(|updates, cx| updates.switch(Choice::Local(build("main · a")), cx));
+    assert_eq!((desk.updater.log().as_str(), desk.getting()), ("switch main · a, leave", Some(Getting::Leaving)));
+    assert!(desk.go(|updates, _| updates.getting_newer().is_none()), "it isn't what the page offers as new");
+    desk.go(|updates, cx| updates.switch(Choice::Stable, cx));
+    assert_eq!(desk.updater.log(), "switch main · a, leave", "one at a time");
+}
+
+#[gpui::test]
+fn a_local_build_asks_nobody_and_finds_its_way_back(cx: &mut TestAppContext) {
+    let (kept, own) = (vec![Kept::made_up(OWN.into()), build("main · a")], build("main · b"));
+    let may = Cell::new(Err(WhyNot::Local));
+    let mut desk = Desk::new(Pretend { may, kept, local: own.build.local.clone(), ..Pretend::new(newer()) }, cx);
+    desk.passes(2 * 3600);
+    let names = |updates: &mut Updates, _: &mut Context<Updates>| updates.builds().map(|kept| kept.build.to_string()).collect::<Vec<_>>();
+    assert_eq!(desk.go(names), ["main · b", "main · a"], "the one that runs is there too");
+    assert_eq!((desk.updater.log().as_str(), desk.go(|updates, _| updates.stable())), ("", Some(OWN)));
+    desk.go(|updates, cx| updates.switch(Choice::Stable, cx));
+    assert_eq!((desk.updater.log().as_str(), desk.getting()), ("switch stable", Some(Getting::Failed(Failure::NoRelease))));
+
+    desk.go(|updates, cx| updates.arrive(Came::Back { to: build("main · a").build, why: "It didn’t open".into() }, cx));
+    assert_eq!(desk.go(|updates, _| updates.memory.went_back.clone()), None, "that is for releases");
 }

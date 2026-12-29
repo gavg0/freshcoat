@@ -1,7 +1,7 @@
 //! What Freshcoat is, and whether there is a newer one.
 
 use freshcoat_kit::Date;
-use freshcoat_model::{HomeText, WallpaperModel};
+use freshcoat_model::{HomeText, Navigator, WallpaperModel};
 use freshcoat_ui::{Icon, button, divider, fg, mono, panel, poster, sans, space, text, toggle};
 use freshcoat_update::{NoAnswer, WhyNot};
 use gpui::{Context, Entity, EventEmitter, IntoElement, ParentElement, Render, Styled, Window, div, prelude::FluentBuilder, px};
@@ -9,6 +9,7 @@ use gpui::{Context, Entity, EventEmitter, IntoElement, ParentElement, Render, St
 use super::{
     news::News,
     parts::{PAD, row},
+    versions::Versions,
 };
 use crate::updates::{Asked, Getting, Updates};
 
@@ -18,16 +19,18 @@ pub struct About {
     model: Entity<WallpaperModel>,
     updates: Entity<Updates>,
     news: Entity<News>,
+    versions: Entity<Versions>,
 }
 
 impl EventEmitter<OpenLicences> for About {}
 
 impl About {
-    pub fn new(model: Entity<WallpaperModel>, updates: Entity<Updates>, cx: &mut Context<Self>) -> Self {
+    pub fn new(model: Entity<WallpaperModel>, navigator: Entity<Navigator>, updates: Entity<Updates>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&updates, |_, _, cx| cx.notify()).detach();
         let news = gpui::AppContext::new(cx, |cx| News::new(updates.clone(), cx));
-        Self { model, updates, news }
+        let versions = gpui::AppContext::new(cx, |cx| Versions::new(model.clone(), navigator, updates.clone(), cx));
+        Self { model, updates, news, versions }
     }
 
     fn updates_row(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -87,7 +90,7 @@ impl About {
 }
 
 /// "today at 14:02"
-fn when(at: Date, now: Date, text: &HomeText) -> String {
+pub(super) fn when(at: Date, now: Date, text: &HomeText) -> String {
     let day = |date: Date| date.to_zoned_datetime(text.zone.clone()).date();
     let clock = text.clock(at);
     match (day(now) - day(at)).get_days() {
@@ -102,6 +105,7 @@ fn why_not(why: WhyNot) -> &'static str {
         WhyNot::OwnBuild => "You built this copy yourself, so it leaves itself as it is",
         WhyNot::Visiting => "Drag Freshcoat to Applications first. There it can update itself.",
         WhyNot::Elsewhere => "Move Freshcoat to the Applications folder, and it can update itself",
+        WhyNot::Local => "This is a local build. Choose Stable below to go back to the releases.",
         WhyNot::Locked => "Another user of this Mac put Freshcoat here, and only they can update it",
     }
 }
@@ -116,7 +120,8 @@ fn no_answer(why: NoAnswer) -> &'static str {
 
 impl Render for About {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let build = crate::mac::build_number().map_or("Development build".to_owned(), |number| format!("Build {number}"));
+        let number = || crate::mac::build_number().map_or("Development build".to_owned(), |number| format!("Build {number}"));
+        let build = self.updates.read(cx).local.as_ref().map_or_else(number, |local| local.name.clone());
         let own = self.updates.read(cx).own().to_string();
         let title = div()
             .flex()
@@ -148,6 +153,7 @@ impl Render for About {
             .child(title)
             .child(self.news.clone())
             .child(div().pt(px(space::M)).child(self.updates_row(cx)))
+            .child(self.versions.clone())
             .child(div().py(px(space::M)).child(divider()))
             .child(
                 div()

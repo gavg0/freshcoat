@@ -36,7 +36,6 @@ impl Signer {
         Self(line.into())
     }
 
-    #[cfg(test)]
     pub fn of(app: &Path) -> Option<Self> {
         Self::sealed(&*code_at(app)?)
     }

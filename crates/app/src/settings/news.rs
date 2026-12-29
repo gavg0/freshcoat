@@ -40,7 +40,7 @@ impl News {
         let own = updates.own();
         let problem = |text: String| Said { note: text.into(), is_problem: true };
         let plain = |text: String| Said { note: text.into(), is_problem: false };
-        match &updates.getting {
+        match updates.getting_newer() {
             Some(Getting::Failed(why)) => problem(format!("{why} {own} goes on as before.")),
             Some(Getting::On(Step::Loading(_))) => plain("Loading".into()),
             Some(Getting::On(Step::Checking)) => plain("Checking that it is ours and runs on this Mac".into()),
@@ -56,7 +56,7 @@ impl News {
         let updates = self.updates.read(cx);
         let own = self.updates.clone();
         let get = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| own.update(cx, |updates, cx| updates.get(cx));
-        match &updates.getting {
+        match updates.getting_newer() {
             Some(Getting::On(step)) => {
                 let own = self.updates.clone();
                 button("stop", "Stop")
@@ -98,7 +98,7 @@ impl News {
     }
 
     fn body(&mut self, release: &Release, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let getting = self.updates.read(cx).getting.clone();
+        let getting = self.updates.read(cx).getting_newer().cloned();
         let is_fine_by_hand = matches!(&getting, Some(Getting::Failed(why)) if why.is_fine_by_hand());
         let part = match getting {
             Some(Getting::On(Step::Loading(part))) => part as f32,

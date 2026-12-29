@@ -24,7 +24,7 @@ Freshcoat is a macOS app (Apple silicon, macOS 26 or newer) that draws wallpaper
 | `crates/screens` | how displays are drawn, and trying a picture on |
 | `crates/app` | the window, menus, menu bar item, Settings, import. Its package is called `freshcoat`, all others `freshcoat-<folder>` |
 | `live` | the wallpaper extension in Swift |
-| `scripts` | `lab.sh` (try a page), `bundle.sh` (make the app), `starter.py` (add starter pictures), `try-update.py` (try an update), `release.sh` and `RELEASE.md` (make a release) |
+| `scripts` | `lab.sh` (try a page), `bundle.sh` (make the app), `starter.py` (add starter pictures), `try-update.py` (try an update), `local.sh` (a build of your own in the place of the installed Freshcoat, and back), `release.sh` and `RELEASE.md` (make a release) |
 
 What a picture is goes into `kit`, how it looks into `render`, how it is chosen into a page. A page never talks to macOS itself; it asks the model, and the model asks `desktop`.
 
@@ -78,7 +78,7 @@ This is the real app with a library of its own. A copy started like this can't c
 5. **Colours, sizes, type and springs come from `crates/ui`** (`theme.rs`, `poster.rs`, `motion/`). If a page needs a new one, add it there.
 6. **Pictures people have don't change by accident.** `crates/render/tests/data/*.txt` and `crates/kit/tests/data/reference.json` record what existing pictures look like and what seeds give. Record them again only in the ways described below, and look at the diff.
 7. **Nothing slow on the main thread.** Drawing, reading and encoding block; see how a page uses `PicturePool`.
-8. **What a hand does can be taken back.** A change to the library, the desktop or a setting goes through the model's own functions, which write it down for ⌘Z (`crates/model/src/model/history`). Say what was done with `show_step`, and its notice has Undo by itself. What is deleted only gets a date, and goes for good 30 days later (`crates/kit/src/deleted.rs`). Nothing but `delete_for_good` and that clearing out may remove a picture or a photo.
+8. **What a hand does can be taken back.** A change to the library, the desktop or a setting goes through the model's own functions, which write it down for ⌘Z (`crates/model/src/model/history`). Say what was done with `show_step`, and its notice has Undo by itself. What is deleted only gets a date, and goes for good 30 days later (`crates/kit/src/deleted.rs`). Nothing but `delete_for_good`, that clearing out and Reset in Settings (`crates/update/src/start_over.rs`, which moves everything to the Trash) may remove a picture or a photo.
 9. Few comments, only for reasons that aren't obvious. Files of about 500 lines at most. Texts in the app are plain words.
 10. After a dependency changed: `cargo fetch && python3 crates/app/licences/make.py`, so Settings lists the right licences.
 
@@ -333,7 +333,14 @@ If you add a word to what is allowed, add a test that tries to get out with it.
 - The two apps change places in a single step, and the old one lies beside the new one until that has its window. If you touch how the app starts, `--are-you-well` and `updating.json` still have to work (`stand_by.rs`).
 - A copy that isn't the official one, or isn't in Applications, does none of this. Only a debug build can be told another address and another key, and only one on this Mac.
 
-`scripts/try-update.py` goes the whole way with a copy under a name of its own and made-up releases: a good one, one that closes again, one that hangs, a broken connection, a wrong signature. It opens windows, so an agent asks first when somebody is using the Mac. For the pages alone the lab is enough: `scripts/lab.sh app do "update newer" "go settings"`, and the other states are listed in `crates/app/examples/lab/updates.rs`.
+**Versions on this Mac.** Settings lists them only where `scripts/local.sh` has put a build on the shelf (`crates/update/src/shelf.rs`, a folder beside the library). They change places like an update does, with these differences:
+
+- A build has the version it came from, so `Build` is what tells two apart, never the version alone. An app reads its own once, when it starts: later another one lies in its place.
+- What comes from the shelf has no signature over the file. It needs the same certificate and id as the installed app, is checked when it is put there and again when it is taken, and runs once to the side.
+- Only from a local build may a release be older than what runs, and then only the newest one GitHub has.
+- Before a local build starts, the library is copied (`copies.rs`), and without a copy it doesn't start. The last five copies stay; `scripts/local.sh restore` puts one back.
+
+`scripts/try-update.py` goes the whole way with a copy under a name of its own and made-up releases: a good one, one that closes again, one that hangs, a broken connection, a wrong signature. `shelf` and `use` do the same with local builds. It opens windows, so an agent asks first when somebody is using the Mac. For the pages alone the lab is enough: `scripts/lab.sh app do "update newer" "go settings"`, and the other states, `update shelf 2` and `update local` among them, are listed in `crates/app/examples/lab/updates.rs`.
 
 ## Keep it for yourself, or send it back
 

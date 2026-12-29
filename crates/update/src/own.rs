@@ -2,22 +2,59 @@
 
 use std::{
     ffi::CString,
+    fmt,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 use freshcoat_desktop::{RealMac, is_visiting};
 use objc2_foundation::{NSBundle, NSDictionary, NSString, NSURL};
+use serde::{Deserialize, Serialize};
 
 use crate::{release::Version, signature::Signer, source::Source};
 
 /// Freshcoat as it is given away. A copy of your own has another id.
 const OFFICIAL: &str = "dev.gavg.freshcoat";
 
+/// Somebody built it on this Mac: `scripts/local.sh`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Local {
+    /// "main · e3b7fba"
+    pub name: String,
+    /// When, as `2026-12-29T18:12:04Z`. No two builds share it.
+    pub built: String,
+}
+
+/// Which Freshcoat it is. Local builds have the version they came from, so that alone doesn't tell them apart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Build {
+    pub version: Version,
+    /// None for a release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<Local>,
+}
+
+impl From<Version> for Build {
+    fn from(version: Version) -> Self {
+        Self { version, local: None }
+    }
+}
+
+impl fmt::Display for Build {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.local {
+            Some(local) => f.write_str(&local.name),
+            None => write!(f, "{}", self.version),
+        }
+    }
+}
+
 /// This copy, which may change places with a newer one.
 #[derive(Clone, Debug)]
 pub struct ThisCopy {
     pub version: Version,
+    pub local: Option<Local>,
     pub(crate) app: PathBuf,
     pub(crate) id: String,
     pub(crate) signer: Signer,
@@ -35,6 +72,8 @@ pub enum WhyNot {
     Elsewhere,
     /// Another user put it there.
     Locked,
+    /// It was built here to be tried out. The way to a newer version is the way back to the releases.
+    Local,
 }
 
 #[derive(Clone, Copy)]
@@ -83,7 +122,25 @@ pub fn this_copy() -> Result<ThisCopy, WhyNot> {
     } else {
         facts.allow()?;
     }
-    Ok(ThisCopy { version: about.version, id: about.id, signer: signer.ok_or(WhyNot::OwnBuild)?, app, source })
+    Ok(ThisCopy { version: about.version, local: about.local, id: about.id, signer: signer.ok_or(WhyNot::OwnBuild)?, app, source })
+}
+
+impl ThisCopy {
+    /// The one that is installed, seen from outside: for `scripts/local.sh`.
+    pub fn installed(app: &Path) -> Result<Self, WhyNot> {
+        let source = Source::of_this_build().ok_or(WhyNot::OwnBuild)?;
+        let app = app.canonicalize().map_err(|_| WhyNot::Elsewhere)?;
+        let about = About::of(&app).ok_or(WhyNot::OwnBuild)?;
+        let signer = Signer::of(&app).filter(|signer| signer.is_by(source.certificate)).ok_or(WhyNot::OwnBuild)?;
+        if !may_write(&app) || !app.parent().is_some_and(may_write) {
+            return Err(WhyNot::Locked);
+        }
+        Ok(Self { version: about.version, local: about.local, id: about.id, signer, app, source })
+    }
+
+    pub fn build(&self) -> Build {
+        Build { version: self.version, local: self.local.clone() }
+    }
 }
 
 pub(crate) fn own_app() -> PathBuf {
@@ -93,8 +150,15 @@ pub(crate) fn own_app() -> PathBuf {
 
 /// The version of the app this runs in, or of the source while there is none around it.
 pub fn own_version() -> Version {
-    let bundled = About::of(&own_app()).map(|about| about.version);
-    bundled.or_else(|| Version::read(env!("CARGO_PKG_VERSION"))).unwrap_or(Version(0, 0, 0))
+    own_build().version
+}
+
+/// The same with what tells local builds apart. Read once, by `came_up` when Freshcoat starts: after changing places another
+/// one lies where this one came from, and this one still has to know who it is while it ends.
+pub fn own_build() -> Build {
+    static OWN: OnceLock<Build> = OnceLock::new();
+    let source = || Version::read(env!("CARGO_PKG_VERSION")).unwrap_or(Version(0, 0, 0)).into();
+    OWN.get_or_init(|| About::of(&own_app()).map_or_else(source, |about| about.which())).clone()
 }
 
 /// What an app says about itself.
@@ -105,6 +169,7 @@ pub(crate) struct About {
     pub build: u64,
     pub program: String,
     pub needs_macos: Option<String>,
+    pub local: Option<Local>,
 }
 
 impl About {
@@ -122,7 +187,12 @@ impl About {
             build: text("CFBundleVersion")?.parse().ok()?,
             program: text("CFBundleExecutable").filter(|name| !name.contains('/'))?,
             needs_macos: text("LSMinimumSystemVersion"),
+            local: text("FreshcoatLocal").zip(text("FreshcoatBuilt")).map(|(name, built)| Local { name, built }),
         })
+    }
+
+    pub fn which(&self) -> Build {
+        Build { version: self.version, local: self.local.clone() }
     }
 }
 

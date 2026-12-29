@@ -2,6 +2,8 @@
 //!
 //! `update newer|long|newest|offline|nothing|later` says what the next answer will be and asks. `update get` is the click.
 //! `update loads 0.4` stands there while it loads, `update checks`, `update done`, `update fails broken|full|stranger|folder`.
+//! `update shelf 3` puts so many local builds on the shelf and `update local` is as if the newest of them ran. `update to stable|1`
+//! chooses one, and goes on with `loads`, `checks`, `done` and `fails`.
 //! `update back` is a version that didn't start. `update may own|visiting|elsewhere|locked` and `update call` as from the menu.
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
@@ -10,7 +12,7 @@ use async_channel::{Receiver, Sender};
 use freshcoat::{shell::Shell, updates::Updater};
 use freshcoat_desktop::Later;
 use freshcoat_ui::lab;
-use freshcoat_update::{Came, Failure, NoAnswer, Release, Step, Version, WhyNot};
+use freshcoat_update::{Build, Came, Choice, Failure, Kept, Local, NoAnswer, Release, Step, Version, WhyNot};
 use gpui::{App, BackgroundExecutor};
 
 const NEW: Version = Version(0, 5, 1);
@@ -36,6 +38,13 @@ pub struct Pretend {
     answer: RefCell<Result<Release, NoAnswer>>,
     tell: RefCell<Option<Sender<Said>>>,
     timer: BackgroundExecutor,
+    kept: RefCell<Vec<Kept>>,
+}
+
+fn build(at: usize) -> Kept {
+    let name = ["main · e3b7fba", "main · 1f09c2d with changes", "a-branch-with-a-very-long-name-that-goes-on · 77ab012"][at % 3];
+    let built = format!("2026-12-{:02}T17:{:02}:00Z", 29 - at, 12 + at);
+    Kept::made_up(Build { version: Version(0, 5, 0), local: Some(Local { name: name.into(), built }) })
 }
 
 enum Said {
@@ -45,7 +54,26 @@ enum Said {
 
 impl Pretend {
     pub fn new(cx: &App) -> Self {
-        Self { answer: RefCell::new(Err(NoAnswer::Nothing)), tell: RefCell::default(), timer: cx.background_executor().clone() }
+        Self {
+            answer: RefCell::new(Err(NoAnswer::Nothing)),
+            tell: RefCell::default(),
+            timer: cx.background_executor().clone(),
+            kept: RefCell::default(),
+        }
+    }
+
+    fn follow(&self, tell: Box<dyn Fn(Step)>) -> Later<Result<(), Failure>> {
+        let (say, said): (_, Receiver<Said>) = async_channel::unbounded();
+        *self.tell.borrow_mut() = Some(say);
+        Box::pin(async move {
+            while let Ok(said) = said.recv().await {
+                match said {
+                    Said::Step(step) => tell(step),
+                    Said::Done(result) => return result,
+                }
+            }
+            Err(Failure::BrokeOff)
+        })
     }
 }
 
@@ -63,17 +91,20 @@ impl Updater for Pretend {
     }
 
     fn get(&self, _: Release, _: PathBuf, tell: Box<dyn Fn(Step)>) -> Later<Result<(), Failure>> {
-        let (say, said): (_, Receiver<Said>) = async_channel::unbounded();
-        *self.tell.borrow_mut() = Some(say);
-        Box::pin(async move {
-            while let Ok(said) = said.recv().await {
-                match said {
-                    Said::Step(step) => tell(step),
-                    Said::Done(result) => return result,
-                }
-            }
-            Err(Failure::BrokeOff)
-        })
+        self.follow(tell)
+    }
+
+    fn kept(&self, _: PathBuf) -> Later<Vec<Kept>> {
+        freshcoat_desktop::now(self.kept.borrow().clone())
+    }
+
+    fn switch(&self, _: Choice, _: PathBuf, tell: Box<dyn Fn(Step)>) -> Later<Result<(), Failure>> {
+        self.follow(tell)
+    }
+
+    fn discard(&self, kept: Kept, _: PathBuf) -> Later<()> {
+        self.kept.borrow_mut().retain(|own| *own != kept);
+        freshcoat_desktop::now(())
     }
 
     fn leave(&self, _: &mut App) {
@@ -102,6 +133,18 @@ pub fn install(updater: Rc<Pretend>, cx: &mut App) {
             "nothing" => answer(Err(NoAnswer::Nothing)),
             "later" => answer(Err(NoAnswer::Later)),
             "get" => updates.update(cx, |updates, cx| updates.get(cx)),
+            "shelf" => {
+                *updater.kept.borrow_mut() = (0..rest.parse().unwrap_or(2)).map(build).collect();
+                updates.update(cx, |updates, cx| updates.look(cx));
+            }
+            "local" => updates.update(cx, |updates, cx| {
+                (updates.local, updates.why_not) = (build(0).build.local, Some(WhyNot::Local));
+                cx.notify();
+            }),
+            "to" => {
+                let choice = rest.parse().map_or(Choice::Stable, |at| Choice::Local(build(at)));
+                updates.update(cx, |updates, cx| updates.switch(choice, cx));
+            }
             "call" => updates.update(cx, |updates, cx| updates.call(cx)),
             "loads" => say(Said::Step(Step::Loading(rest.parse().unwrap_or(0.5)))),
             "checks" => say(Said::Step(Step::Checking)),
@@ -113,7 +156,7 @@ pub fn install(updater: Rc<Pretend>, cx: &mut App) {
                 _ => Failure::BrokeOff,
             }))),
             "back" => {
-                let came = Came::Back { to: NEW, why: "It closed again right away".into() };
+                let came = Came::Back { to: NEW.into(), why: "It closed again right away".into() };
                 updates.update(cx, |updates, cx| updates.arrive(came, cx));
             }
             "may" => {

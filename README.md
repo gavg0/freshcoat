@@ -45,6 +45,8 @@ Your desktop stays as it is until you set a picture or a collection. Pictures ch
 
 Buttons click and sliders tick, as loud as the alert sounds of your Mac. Settings has a switch for it.
 
+To begin again, **Reset…** at the end of Settings moves everything Freshcoat keeps to the Trash and opens it like on a new Mac.
+
 ### New versions
 
 Once a day Freshcoat asks GitHub whether there is a newer version. If so, a dot appears on the gear and a line in the menu bar menu. Settings says what is new, and one click installs it and opens Freshcoat again. It never installs anything by itself. In Settings you can switch the daily question off, and **Check now** is always there.

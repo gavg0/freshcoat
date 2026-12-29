@@ -10,6 +10,7 @@
 #                                its library in target/bundle/support.
 # FRESHCOAT_SIGN_ID names a certificate in your keychain, of any kind. Without one the app is signed for this Mac only (ad hoc).
 # FRESHCOAT_ID and FRESHCOAT_NAME together make a copy of your own that lives beside the official Freshcoat: see AGENTS.md.
+# FRESHCOAT_LOCAL is the name of a build that changes places with the installed Freshcoat: scripts/local.sh sets it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SIGNER="${FRESHCOAT_SIGN_ID:--}"
@@ -21,10 +22,11 @@ for word in "$@"; do
         --debug) DEBUG=1 ;;
         --dmg) DMG=1 ;;
         --zip) ZIP=1 ;;
-        *) sed -n '2,12p' "$0" >&2; exit 2 ;;
+        *) sed -n '2,13p' "$0" >&2; exit 2 ;;
     esac
 done
 [ -z "$ZIP" ] || [ -n "$DMG" ] || { echo "--zip comes with --dmg: both hold the same app" >&2; exit 2; }
+[ -z "${FRESHCOAT_LOCAL:-}" ] || [ -z "$DMG$DEBUG" ] || { echo "a local build is neither given away nor a debug build" >&2; exit 1; }
 [ "$(uname -m)" = arm64 ] || { echo "Freshcoat is built on a Mac with Apple silicon" >&2; exit 1; }
 
 unset FRESHCOAT_ID FRESHCOAT_NAME FRESHCOAT_LIVE_ID
@@ -87,6 +89,10 @@ plist "Set :CFBundleVersion $BUILD"
 plist "Set :CFBundleIdentifier $ID"
 plist "Set :CFBundleName $NAME"
 plist "Set :CFBundleDisplayName $NAME"
+if [ -n "${FRESHCOAT_LOCAL:-}" ]; then
+    plist "Add :FreshcoatLocal string $FRESHCOAT_LOCAL"
+    plist "Add :FreshcoatBuilt string $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+fi
 if [ -n "$DEBUG" ]; then
     plist "Delete :CFBundleDocumentTypes"
     plist "Delete :UTExportedTypeDeclarations"

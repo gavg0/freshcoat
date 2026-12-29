@@ -2452,6 +2452,8 @@ name = "freshcoat-update"
 version = "0.5.0"
 dependencies = [
  "freshcoat-desktop",
+ "freshcoat-kit",
+ "jiff",
  "libc",
  "minisign",
  "minisign-verify",

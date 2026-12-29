@@ -15,10 +15,11 @@ use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::NSString;
 
 use crate::{
-    own::{About, own_app, own_version},
+    own::{About, Build, own_app, own_build, own_version},
     proof::well,
     release::Version,
     stage::Stage,
+    start_over::{self, START_OVER},
     swap::{Handover, exchange},
 };
 
@@ -34,22 +35,32 @@ pub fn answer() -> bool {
         Some(WELL) => println!("{}", well(own_version())),
         Some(STAND_BY) => {
             let Some(note) = words.get(1) else { return true };
-            let old = parent_id().cast_signed();
-            println!("{READY}");
-            io::stdout().flush().ok();
-            // Ends with the process that holds the other side, however that one ends.
-            io::copy(&mut io::stdin().take(1 << 10), &mut io::sink()).ok();
-            // macOS takes a moment longer to notice, and until then it would only bring the old one to the front.
-            is_gone(old, Duration::from_secs(10));
+            after_the_first();
             watch(Path::new(note), &ThisMac, PATIENCE);
+        }
+        Some(START_OVER) => {
+            if after_the_first() {
+                start_over::go();
+            }
         }
         _ => return false,
     }
     true
 }
 
+/// Waits until the process that started this one is gone. False when it goes on for some reason.
+fn after_the_first() -> bool {
+    let old = parent_id().cast_signed();
+    println!("{READY}");
+    io::stdout().flush().ok();
+    // Ends with the process that holds the other side, however that one ends.
+    io::copy(&mut io::stdin().take(1 << 10), &mut io::sink()).ok();
+    // macOS takes a moment longer to notice, and until then it would only bring the old one to the front.
+    is_gone(old, Duration::from_secs(10))
+}
+
 /// How long a new version may take until it says that it is up. The first start of a new program is a slow one.
-const PATIENCE: Duration = Duration::from_secs(60);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
 
 /// How the stand-by opens and ends an app. Tests bring their own.
 pub(crate) trait Mac {
@@ -84,10 +95,10 @@ pub(crate) enum End {
 
 pub(crate) fn watch(note: &Path, mac: &dyn Mac, patience: Duration) -> End {
     let Some(mut handover) = Handover::read(note) else { return End::Nothing };
-    if About::of(&handover.app).is_none_or(|about| about.version != handover.to) {
+    if About::of(&handover.app).is_none_or(|about| !handover.is_to(&about.which())) {
         return End::Nothing;
     }
-    let is_up = || Handover::read(note).is_none_or(|now| now.to != handover.to);
+    let is_up = || Handover::read(note).is_none_or(|now| now.target() != handover.target());
     let mut started = mac.try_out(&handover.app);
     let (begin, mut tries) = (Instant::now(), 1);
     let why = loop {
@@ -130,7 +141,16 @@ pub(crate) fn watch(note: &Path, mac: &dyn Mac, patience: Duration) -> End {
     End::Up
 }
 
-struct ThisMac;
+pub(crate) struct ThisMac;
+
+/// Ends the app that lies there, if it runs.
+pub(crate) fn quit(app: &Path) {
+    ThisMac.end(app);
+}
+
+pub(crate) fn open_app(app: &Path) {
+    ThisMac.open(app);
+}
 
 /// `open -W` lives as long as the app it opened. Ending it leaves the app alone.
 struct Opened(Option<Child>);
@@ -210,26 +230,26 @@ pub enum Came {
     /// This is the new version.
     Newer { from: Version },
     /// The new one didn't start, so this one is back.
-    Back { to: Version, why: String },
+    Back { to: Build, why: String },
 }
 
 /// Read once when Freshcoat starts.
 pub fn came_up(library: &Path) -> Option<Came> {
-    came(library, own_version(), &own_app())
+    came(library, &own_build(), &own_app())
 }
 
-pub(crate) fn came(library: &Path, own: Version, here: &Path) -> Option<Came> {
+pub(crate) fn came(library: &Path, own: &Build, here: &Path) -> Option<Came> {
     let note = Handover::file(library);
     if !note.exists() {
         return None;
     }
     match Handover::read(&note) {
         // It stays until `alive`: the stand-by waits for that.
-        Some(handover) if handover.to == own => Some(Came::Newer { from: handover.from }),
+        Some(handover) if handover.is_to(own) => Some(Came::Newer { from: handover.from }),
         Some(handover) => {
             put_away(&note, &handover, here);
-            let why = handover.failed.filter(|_| handover.from == own)?;
-            Some(Came::Back { to: handover.to, why })
+            let (is_ours, to) = (handover.is_from(own), handover.target());
+            Some(Came::Back { to, why: handover.failed.filter(|_| is_ours)? })
         }
         None => {
             fs::remove_file(note).ok();
@@ -240,12 +260,12 @@ pub(crate) fn came(library: &Path, own: Version, here: &Path) -> Option<Came> {
 
 /// The new version is up. The old one isn't needed any more.
 pub fn alive(library: &Path) {
-    is_alive(library, own_version(), &own_app());
+    is_alive(library, &own_build(), &own_app());
 }
 
-pub(crate) fn is_alive(library: &Path, own: Version, here: &Path) {
+pub(crate) fn is_alive(library: &Path, own: &Build, here: &Path) {
     let note = Handover::file(library);
-    if let Some(handover) = Handover::read(&note).filter(|handover| handover.to == own) {
+    if let Some(handover) = Handover::read(&note).filter(|handover| handover.is_to(own)) {
         put_away(&note, &handover, here);
     }
 }

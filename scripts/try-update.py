@@ -4,6 +4,8 @@ target/try, nothing asks GitHub, and neither the desktop nor /Applications is to
 
     scripts/try-update.py build          the copy that will update itself. Again after every change to the code.
     scripts/try-update.py serve <kind>   gives out the next version on this Mac until ctrl-C. Then open the copy and click.
+    scripts/try-update.py shelf          puts two local builds on the shelf of the copy: "try good" and "try closes"
+    scripts/try-update.py use <which>    changes places from outside, as scripts/local.sh does. stable, or good, or closes
     scripts/try-update.py forget         puts the first copy back and empties its library
 
 The kinds: good, slow (it takes ten seconds to load), closes (it ends as soon as it is opened), hangs (it opens no window),
@@ -94,11 +96,42 @@ def key(name):
     return file, public.read_text()
 
 
+def told():
+    """What the copy is told while it is compiled: who it is and where its releases come from."""
+    return {"FRESHCOAT_ID": "org.example.freshcoat-try", "FRESHCOAT_NAME": "Update Try", "FRESHCOAT_TRY_FROM": PAGE + "latest",
+            "FRESHCOAT_TRY_KEY": key("ours")[1]}
+
+
+def shelf(*words):
+    there = {"FRESHCOAT_APP": str(APP), "FRESHCOAT_SUPPORT_DIR": str(LIBRARY)}
+    words = ["cargo", "run", "-q", "-p", "freshcoat-update", "--example", "shelf", "--", *map(str, words)]
+    # That one closes again is an answer too, and it says so itself.
+    if subprocess.run(words, cwd=ROOT, env=os.environ | told() | there).returncode:
+        sys.exit(1)
+
+
+def local_builds():
+    folder = HOME / "local"
+    for minute, kind in enumerate(("closes", "good")):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        app = folder / APP.name
+        run("cp", "-Rc", FIRST, app)
+        about(app, lambda info: info.update(FreshcoatLocal=f"try {kind}", FreshcoatBuilt=time.strftime(f"%Y-%m-%dT%H:%M:0{minute}Z", time.gmtime())))
+        if kind == "closes":
+            program = app / "Contents/MacOS/Freshcoat"
+            program.unlink()
+            version = plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+            run("cc", "-x", "c", "-", "-o", program, input=BROKEN % (version, 0))
+        seal(app)
+        shelf("put", app)
+    shutil.rmtree(folder)
+
+
 def build():
     HOME.mkdir(parents=True, exist_ok=True)
     run("cargo", "build", "-q", "-p", "freshcoat-update", "--example", "sign", cwd=ROOT)
-    words = {"FRESHCOAT_ID": "org.example.freshcoat-try", "FRESHCOAT_NAME": "Update Try", "FRESHCOAT_TRY_FROM": PAGE + "latest",
-             "FRESHCOAT_TRY_KEY": key("ours")[1]}
+    words = told()
     made = pathlib.Path(run(ROOT / "scripts/bundle.sh", "--debug", stdout=subprocess.PIPE, env=os.environ | words).stdout.split("\n")[-2])
     shutil.rmtree(FIRST.parent, ignore_errors=True)
     FIRST.parent.mkdir()
@@ -115,7 +148,7 @@ def build():
 
 
 def forget():
-    for folder in (APP.parent, LIBRARY):
+    for folder in (APP.parent, LIBRARY, HOME / "support Versions", HOME / "support Copies"):
         shutil.rmtree(folder, ignore_errors=True)
     APP.parent.mkdir()
     run("cp", "-Rc", FIRST, APP)
@@ -183,6 +216,10 @@ match sys.argv[1:]:
         build()
     case ["forget"]:
         forget()
+    case ["shelf"]:
+        local_builds()
+    case ["use", which]:
+        shelf("use", which)
     case ["serve", kind] if kind in KINDS:
         serve(kind)
     case _:

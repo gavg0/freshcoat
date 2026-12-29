@@ -1,6 +1,7 @@
 //! Made-up apps and releases, in a folder of their own.
 
 mod proof;
+mod shelf;
 mod stand_by;
 
 use std::{
@@ -20,7 +21,12 @@ use std::{
 
 use minisign::{KeyAlgorithm, KeyPair};
 
-use crate::{own::ThisCopy, release::Version, signature::Signer, source::Source};
+use crate::{
+    own::{Local, ThisCopy},
+    release::Version,
+    signature::Signer,
+    source::Source,
+};
 
 const ID: &str = "org.example.try";
 const OLD: Version = Version(0, 5, 0);
@@ -45,7 +51,7 @@ impl Folder {
     fn copy(&self, key: &'static str) -> ThisCopy {
         let app = App::default().version(OLD).make(&self.at("Applications"));
         let source = Source { latest: "", files: "http://127.0.0.1:", key, certificate: None, is_rehearsal: true };
-        ThisCopy { version: OLD, id: ID.into(), signer: signer(ID), app, source }
+        ThisCopy { version: OLD, local: None, id: ID.into(), signer: signer(ID), app, source }
     }
 }
 
@@ -67,11 +73,13 @@ struct App {
     needs_macos: &'static str,
     says: String,
     fails: bool,
+    /// The name of a local build.
+    local: Option<&'static str>,
 }
 
 impl Default for App {
     fn default() -> Self {
-        Self { id: ID, version: NEW, needs_macos: "26.0", says: format!("Freshcoat {NEW}"), fails: false }
+        Self { id: ID, version: NEW, needs_macos: "26.0", says: format!("Freshcoat {NEW}"), fails: false, local: None }
     }
 }
 
@@ -86,7 +94,9 @@ impl App {
         fs::create_dir_all(app.join("Contents/Resources")).unwrap();
         fs::write(app.join("Contents/Resources/words.txt"), "sealed").unwrap();
         let line = |key: &str, value: &str| format!("<key>{key}</key><string>{value}</string>");
+        let local = self.local.map(built).map(|local| line("FreshcoatLocal", &local.name) + &line("FreshcoatBuilt", &local.built));
         let info = [
+            local.unwrap_or_default(),
             line("CFBundleIdentifier", self.id),
             line("CFBundleShortVersionString", &self.version.to_string()),
             line("CFBundleVersion", &self.version.build().to_string()),
@@ -103,6 +113,12 @@ impl App {
         seal(&app);
         app
     }
+}
+
+/// A build with that name. Its last letter says when it was made.
+fn built(name: &str) -> Local {
+    let minute = name.bytes().last().unwrap() % 60;
+    Local { name: name.into(), built: format!("2026-12-29T18:{minute:02}:00Z") }
 }
 
 fn run(command: &mut Command) {

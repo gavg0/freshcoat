@@ -88,7 +88,7 @@ impl Desk {
         let stage = Stage::at(&folder.at("temporary"));
         let beside = App::default().make(&stage.unpacked());
         stage.stay();
-        Handover { from: OLD, to: NEW, app, beside, failed: None }.write(&Handover::file(&folder.0)).unwrap();
+        Handover::new(OLD.into(), NEW.into(), app, beside).write(&Handover::file(&folder.0)).unwrap();
         Self { folder, does, log: RefCell::default() }
     }
 
@@ -106,11 +106,11 @@ impl Desk {
 
     /// As the version in Applications, which has just been started.
     fn came(&self, own: Version) -> Option<Came> {
-        came(&self.folder.0, own, &self.app())
+        came(&self.folder.0, &own.into(), &self.app())
     }
 
     fn is_alive(&self) {
-        is_alive(&self.folder.0, NEW, &self.app());
+        is_alive(&self.folder.0, &NEW.into(), &self.app());
     }
 
     fn installed(&self) -> Version {
@@ -148,7 +148,7 @@ fn one_that_does_not_makes_room_for_the_old_one() {
         let desk = Desk::new(does);
         assert_eq!(desk.watch(), End::Back);
         assert_eq!((desk.installed(), desk.log().as_str()), (OLD, "open 0.5.1, end 0.5.1, open 0.5.0"));
-        assert_eq!(desk.came(OLD), Some(Came::Back { to: NEW, why: why.into() }));
+        assert_eq!(desk.came(OLD), Some(Came::Back { to: NEW.into(), why: why.into() }));
         assert!(desk.is_tidy(), "the new one is thrown away once the old one has read why");
         assert_eq!(desk.came(OLD), None);
     }
@@ -180,7 +180,7 @@ fn an_old_one_that_can_not_go_back_goes_on_working() {
     assert_eq!(desk.watch(), End::Back);
     lock(&desk.folder.at("Applications"), false);
     assert_eq!((desk.installed(), desk.log().as_str()), (NEW, "open 0.5.1, end 0.5.1, open 0.5.0"));
-    assert!(matches!(came(&desk.folder.0, OLD, &beside), Some(Came::Back { .. })));
+    assert!(matches!(came(&desk.folder.0, &OLD.into(), &beside), Some(Came::Back { .. })));
     assert_eq!(About::of(&beside).unwrap().version, OLD);
     assert!(desk.note().is_none());
 }
@@ -250,7 +250,7 @@ fn without_somebody_standing_by_nothing_moves() {
     let stage = Stage::at(&folder.at("temporary"));
     let app = App::default().make(&stage.unpacked());
     let installed = copy.app.clone();
-    let done = Ready { copy: copy.clone(), stage, app, to: NEW }.change_places(&folder.0);
+    let done = Ready { copy: copy.clone(), stage, app, to: NEW.into() }.change_places(&folder.0);
     assert!(matches!(done, Err(Failure::Refused(_))));
     assert_eq!(About::of(&installed).unwrap().version, OLD);
     assert!(!folder.at("temporary").exists() && !Handover::file(&folder.0).exists());
@@ -260,6 +260,6 @@ fn without_somebody_standing_by_nothing_moves() {
     App::default().version(Version(0, 6, 0)).make(&folder.at("Applications"));
     let stage = Stage::at(&folder.at("temporary"));
     let app = App::default().make(&stage.unpacked());
-    assert!(matches!(Ready { copy, stage, app, to: NEW }.change_places(&folder.0), Err(Failure::Refused(_))));
+    assert!(matches!(Ready { copy, stage, app, to: NEW.into() }.change_places(&folder.0), Err(Failure::Refused(_))));
     assert_eq!(About::of(&installed).unwrap().version, Version(0, 6, 0));
 }

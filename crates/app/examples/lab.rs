@@ -95,6 +95,10 @@ fn main() {
             rest,
             open,
             updates: updater.clone(),
+            start_over: Rc::new(|| {
+                println!("would throw everything away");
+                Err(std::io::Error::other("this is a lab"))
+            }),
             sounds: None,
             silence: {
                 let silence = silence.clone();
