@@ -323,6 +323,9 @@ fn the_film_moves_and_bends_it() {
 /// that are divided and places all over a picture once were up to 600 times as dear as they said.
 #[test]
 fn nothing_is_much_dearer_than_it_says() {
+    // In times of a plain line, never in seconds: the virtual Macs of CI differ by half. Arrays are up to 25 times as dear there,
+    // and 7 on an M3 Pro.
+    const MOST: f32 = 40.0;
     const SHEET: &str = "struct A { float4 m[10]; };";
     let shapes = [
         ("Plain", "float s=u.x; for(;;) s+=1; return float4(s);"),
@@ -353,24 +356,35 @@ fn nothing_is_much_dearer_than_it_says() {
         draw(16, 16);
         draw(400, 250) * 10.0
     };
+    // Once more if it is too much: maybe the chip only had something else to do.
+    let within = |name: &str, recipe: &Recipe, plain: f32| {
+        let mut took = time(recipe);
+        for _ in 0..2 {
+            if took >= plain * MOST {
+                took = took.min(time(recipe));
+            }
+        }
+        println!("{name:<9} {took:>6.2} s/Mpx {:>5.1} times", took / plain);
+        assert!(took < plain * MOST, "{name}: {took} s for a million pixels, {} times a plain line", took / plain);
+    };
     // So heavy already that nothing about them is a surprise.
     let known = |file: OwnFile| Own::put(OwnFile { weight: 1e6, ..file });
     let mut plain = 0.0;
     for (name, code) in shapes {
         let text = format!("// shape: {name}\n{SHEET}\nstatic float4 f(float2 u, constant P &q) {{ {code} }}\n");
         let own = known(OwnFile::read(&format!("dear-{name}"), &text).unwrap_or_else(|mistakes| panic!("{name}: {mistakes:?}")));
-        let took = time(&Recipe::shaped(ShapeKind::Own(own), [], Palette::PLUM.colors));
-        println!("{name:<9} {took:>6.2} s/Mpx");
-        plain = if name == "Plain" { took } else { plain };
-        assert!(took < plain.max(1.0) * 12.0, "{name}: {took} s for a million pixels");
+        let recipe = Recipe::shaped(ShapeKind::Own(own), [], Palette::PLUM.colors);
+        if name == "Plain" {
+            plain = time(&recipe).min(time(&recipe)).min(time(&recipe));
+        }
+        within(name, &recipe, plain);
     }
     let text = format!(
         "// effect: Places\nstatic float3 f(float3 c, float2 uv, float2 p, uint2 px, texture2d<float> s, constant P &q) {{ {effect} }}\n"
     );
     let own = known(OwnFile::read("dear-places", &text).expect("an effect"));
-    let took = time(&Recipe::shaped(ShapeKind::Halo, [], Palette::PLUM.colors).with_layers([Layer::new(EffectKind::Own(own))]));
-    println!("Places    {took:>6.2} s/Mpx");
-    assert!(took < plain.max(1.0) * 12.0, "{took} s for a million pixels");
+    let recipe = Recipe::shaped(ShapeKind::Halo, [], Palette::PLUM.colors).with_layers([Layer::new(EffectKind::Own(own))]);
+    within("Places", &recipe, plain);
 }
 
 /// Quick while it is tried, and slow for one seed.
